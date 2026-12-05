@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>PyStudio</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/dracula.min.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #1a1a2e; color: #d4d4d4;
+    font-family: 'SF Mono', Consolas, monospace; font-size: 13px;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  #titlebar {
+    background: linear-gradient(90deg, #2b2b45, #232338); color: #e0e0f0; padding: 7px 14px;
+    font-size: 12px; border-bottom: 1px solid #14141f; letter-spacing: 0.3px;
+  }
+  #bodyRow { flex: 1; display: flex; min-height: 0; }
+  #activitybar { width: 42px; background: #16162a; flex-shrink: 0; border-right: 1px solid #0f0f1c; }
+  #sidebar {
+    width: 190px; background: #1f1f35; flex-shrink: 0; padding: 8px 0;
+    border-right: 1px solid #14141f; font-size: 12.5px; color: #b9b9d0;
+  }
+  #sidebar .hdr { padding: 4px 14px; color: #8a8aad; font-size: 11px; letter-spacing: 0.6px; }
+  #sidebar .file { padding: 4px 14px 4px 22px; cursor: default; border-left: 2px solid transparent; }
+  #sidebar .file.active { background: #2a2a48; border-left: 2px solid #7c5cff; color: #fff; }
+  #editorArea { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  #tabbar { display: flex; align-items: center; background: #232338; border-bottom: 1px solid #14141f; }
+  .tab {
+    padding: 8px 18px; font-size: 12.5px; border-right: 1px solid #14141f;
+    background: #1a1a2e; color: #ffffff; border-top: 2px solid #7c5cff;
+  }
+  .toolbtn {
+    background: linear-gradient(90deg, #7c5cff, #5b8dff); color: #fff;
+    border: none; border-radius: 4px; padding: 4px 12px; font: inherit;
+    cursor: pointer; font-size: 11.5px; margin-right: 6px; box-shadow: 0 1px 6px rgba(124,92,255,0.4);
+  }
+  .toolbtn.secondary { background: #2a2a48; box-shadow: none; }
+  .toolbtn:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+  #toolbar { margin-left: auto; display: flex; align-items: center; padding-right: 8px; }
+
+  /* ---- Decoy editor (pre-unlock, real CodeMirror IDE) ---- */
+  #editorWrap { flex: 1; display: flex; min-height: 0; }
+  #cmHost { flex: 1; min-height: 0; }
+  #cmHost .CodeMirror { height: 100%; font-family: 'SF Mono', Consolas, monospace; font-size: 13px; }
+
+  /* ---- Post-unlock live pane (banner/monitor + chat + input), same structure both roles ---- */
+  #livePane { flex: 1; display: none; flex-direction: column; min-height: 0; }
+  #banner { display: none; align-items: flex-start; gap: 10px; background: #2a2110; border-bottom: 1px solid #f0b429; padding: 8px 14px; font-size: 12px; flex-shrink: 0; }
+  #dot { width: 9px; height: 9px; border-radius: 50%; background: #22c55e; flex-shrink: 0; margin-top: 4px; animation: pulse 1.6s infinite; }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+  #watchLine { font-size: 11px; color: #9a9ac0; margin-top: 3px; }
+
+  #monitorStrip { display: none; background: #1f1f35; padding: 8px 14px; font-size: 10.5px; flex-shrink: 0; }
+  #monitorStrip .row { color: #9a9ac0; margin-top: 3px; }
+  #monitorStrip .flag { color: #f0b429; margin-top: 3px; min-height: 13px; }
+
+  #chatLog {
+    flex: 1; overflow-y: auto; padding: 12px; line-height: 21px;
+    background: radial-gradient(circle at top left, #1e1e38, #17172a);
+  }
+  .kw { color: #c792ea; }
+  .str { color: #c3e88d; }
+  .cm-note { color: #6a9955; }
+  .mine { color: #82aaff; }
+  .them { color: #4ec9b0; }
+  .cursor-blink { display: inline-block; width: 2px; height: 14px; background: #7c5cff; animation: blink 1s steps(1) infinite; margin-left: 2px; vertical-align: middle; }
+  @keyframes blink { 50% { opacity: 0; } }
+  .chatMsgLine { margin-bottom: 8px; word-break: break-word; }
+  .chatImg { max-width: 260px; max-height: 200px; border-radius: 6px; display: block; margin-top: 4px; border: 1px solid #2a2a48; }
+  #typingLine { font-size: 11px; color: #6e6e94; padding: 0 16px 6px; font-style: italic; min-height: 14px; }
+
+  #chatInputRow { display: flex; align-items: center; border-top: 1px solid #14141f; padding: 6px 8px; background: #1a1a2e; flex-shrink: 0; }
+  #chatInputRow > span { color: #7c5cff; margin-right: 4px; }
+  #chatInput { flex: 1; background: transparent; border: none; color: #d4d4d4; font: inherit; outline: none; }
+  #attachBtn { background: none; border: none; color: #8a8aad; font-size: 15px; cursor: pointer; margin-right: 6px; }
+  #attachInput, #fileInput { display: none; }
+
+  #panel { height: 190px; border-top: 1px solid #14141f; display: flex; flex-direction: column; flex-shrink: 0; }
+  #panelTabs { display: flex; background: #1f1f35; font-size: 11px; }
+  #panelTabs span { padding: 6px 15px; color: #8a8aad; cursor: pointer; letter-spacing: 0.5px; }
+  #panelTabs span.active { color: #ffffff; border-top: 2px solid #7c5cff; }
+  #panelBody { flex: 1; overflow-y: auto; background: #1a1a2e; padding: 6px 8px; }
+  #termLog div, #outputLog { color: #cccccc; margin-bottom: 2px; white-space: pre-wrap; }
+  #outputLog img { max-width: 100%; margin-top: 6px; border-radius: 4px; }
+  #termInputRow { display: flex; }
+  #termInputRow span { color: #7c5cff; margin-right: 4px; }
+  #termInput { flex: 1; background: transparent; border: none; color: #d4d4d4; font: inherit; outline: none; }
+  #statusbar { background: linear-gradient(90deg, #5b8dff, #7c5cff); color: #fff; font-size: 11px; padding: 3px 10px; display: flex; justify-content: space-between; }
+</style>
+</head>
+<body>
+  <div id="titlebar">PyStudio — main.py</div>
+  <div id="bodyRow">
+    <div id="activitybar"></div>
+    <div id="sidebar">
+      <div class="hdr">EXPLORER</div>
+      <div class="file active">main.py</div>
+      <div class="file">helpers.py</div>
+      <div class="file">test_cases.py</div>
+      <div class="file">README.md</div>
+    </div>
+    <div id="editorArea">
+      <div id="tabbar">
+        <div class="tab" id="tabLabel">main.py</div>
+        <div id="toolbar">
+          <button class="toolbtn secondary" id="importBtn" title="Import CSV/Excel/JSON">⬆ Import data</button>
+          <button class="toolbtn secondary" id="exportBtn" title="Export a DataFrame">⬇ Export data</button>
+          <button class="toolbtn secondary" id="downloadPyBtn" title="Download this code as .py">⬇ .py</button>
+          <button class="toolbtn" id="runBtn">▶ Run</button>
+        </div>
+      </div>
+      <input type="file" id="fileInput" accept=".csv,.json,.xlsx,.xls" />
+
+      <div id="editorWrap">
+        <div id="cmHost"></div>
+      </div>
+
+      <div id="livePane">
+        <div id="banner">
+          <div id="dot"></div>
+          <div>
+            <div><strong>PyStudio</strong></div>
+            <div id="watchLine">Checking connection…</div>
+          </div>
+        </div>
+        <div id="monitorStrip">
+          <strong>Monitoring</strong>
+          <div class="row" id="empStatusRow">Employee is not connected.</div>
+          <div class="flag" id="pasteFlag"></div>
+        </div>
+        <div id="chatLog"></div>
+        <div id="typingLine"></div>
+        <div id="chatInputRow">
+          <button id="attachBtn" title="Attach an image">📎</button>
+          <span>&gt;</span>
+          <input id="chatInput" autocomplete="off" spellcheck="false" placeholder="Type a message…" />
+          <input type="file" id="attachInput" accept="image/*" />
+        </div>
+      </div>
+
+      <div id="panel">
+        <div id="panelTabs">
+          <span data-tab="terminal" class="active">TERMINAL</span>
+          <span data-tab="output">OUTPUT</span>
+        </div>
+        <div id="panelBody">
+          <div id="termView">
+            <div id="termLog"></div>
+            <div id="termInputRow"><span>$</span><input id="termInput" autocomplete="off" spellcheck="false" /></div>
+          </div>
+          <div id="outView" style="display:none"><div id="outputLog"></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="statusbar"><span id="engineStatus">Python 3.11 (Pyodide) — not loaded yet</span><span id="cursorPos">Ln 1, Col 1</span></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/mode/python/python.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/matchbrackets.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/addon/edit/closebrackets.min.js"></script>
+<script>
+/* ============================================================
+   Element refs
+============================================================ */
+const socket = io();
+const cursorPos = document.getElementById('cursorPos');
+const engineStatus = document.getElementById('engineStatus');
+const runBtn = document.getElementById('runBtn');
+const importBtn = document.getElementById('importBtn');
+const exportBtn = document.getElementById('exportBtn');
+const downloadPyBtn = document.getElementById('downloadPyBtn');
+const fileInput = document.getElementById('fileInput');
+const termLog = document.getElementById('termLog');
+const termInput = document.getElementById('termInput');
+const outputLog = document.getElementById('outputLog');
+const panelTabs = document.querySelectorAll('#panelTabs span');
+const termView = document.getElementById('termView');
+const outView = document.getElementById('outView');
+
+const editorWrap = document.getElementById('editorWrap');
+const livePane = document.getElementById('livePane');
+const banner = document.getElementById('banner');
+const watchLine = document.getElementById('watchLine');
+const monitorStrip = document.getElementById('monitorStrip');
+const empStatusRow = document.getElementById('empStatusRow');
+const pasteFlag = document.getElementById('pasteFlag');
+const chatLog = document.getElementById('chatLog');
+const typingLine = document.getElementById('typingLine');
+const chatInput = document.getElementById('chatInput');
+const attachBtn = document.getElementById('attachBtn');
+const attachInput = document.getElementById('attachInput');
+
+let unlocked = false;
+let authedThisSession = false;
+let role = null; // 'employee' | 'admin'
+
+/* ============================================================
+   CodeMirror — real editor for the decoy/general IDE area
+============================================================ */
+const cm = CodeMirror(document.getElementById('cmHost'), {
+  value: 'print("hello world")\n',
+  mode: 'python',
+  theme: 'dracula',
+  lineNumbers: true,
+  indentUnit: 4,
+  tabSize: 4,
+  indentWithTabs: false,
+  matchBrackets: true,
+  autoCloseBrackets: true,
+  electricChars: true,
+  viewportMargin: Infinity,
+});
+cm.on('cursorActivity', () => {
+  const pos = cm.getCursor();
+  cursorPos.textContent = 'Ln ' + (pos.line + 1) + ', Col ' + (pos.ch + 1);
+});
+
+/* ============================================================
+   Terminal panel + tabs (shared cosmetics)
+============================================================ */
+panelTabs.forEach(t => t.addEventListener('click', () => {
+  panelTabs.forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  const isTerm = t.dataset.tab === 'terminal';
+  termView.style.display = isTerm ? 'block' : 'none';
+  outView.style.display = isTerm ? 'none' : 'block';
+}));
+function showOutputTab() {
+  panelTabs.forEach(x => x.classList.remove('active'));
+  document.querySelector('[data-tab="output"]').classList.add('active');
+  termView.style.display = 'none';
+  outView.style.display = 'block';
+}
+function termLine(text) {
+  const d = document.createElement('div');
+  d.textContent = text;
+  termLog.appendChild(d);
+  termLog.scrollTop = termLog.scrollHeight;
+}
+function outLine(text) {
+  const d = document.createElement('div');
+  d.textContent = text;
+  outputLog.appendChild(d);
+  outputLog.scrollTop = outputLog.scrollHeight;
+}
+function outImage(base64png) {
+  const img = document.createElement('img');
+  img.src = 'data:image/png;base64,' + base64png;
+  outputLog.appendChild(img);
+  outputLog.scrollTop = outputLog.scrollHeight;
+}
+function clearOutput() { outputLog.innerHTML = ''; }
+
+/* ============================================================
+   Pyodide — lazy-loaded core only; heavy packages load on demand
+============================================================ */
+let pyodideReady = null;
+function loadPyodideCore() {
+  if (pyodideReady) return pyodideReady;
+  engineStatus.textContent = 'Loading Python runtime…';
+  const script = document.createElement('script');
+  script.src = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js';
+  pyodideReady = new Promise((resolve) => {
+    script.onload = async () => {
+      const py = await loadPyodide();
+      engineStatus.textContent = 'Python 3.11 (Pyodide) — ready';
+      resolve(py);
+    };
+  });
+  document.head.appendChild(script);
+  return pyodideReady;
+}
+
+async function runCurrentCode() {
+  const code = cm.getValue();
+  runBtn.disabled = true;
+  showOutputTab();
+  clearOutput();
+  outLine('Running…');
+  try {
+    const py = await loadPyodideCore();
+
+    // Only pulls in numpy/pandas/matplotlib/etc if the code actually imports them —
+    // keeps first load fast for simple scripts.
+    engineStatus.textContent = 'Checking imports…';
+    await py.loadPackagesFromImports(code);
+    engineStatus.textContent = 'Python 3.11 (Pyodide) — ready';
+
+    let captured = '';
+    py.setStdout({ batched: (s) => { captured += s + '\n'; } });
+    py.setStderr({ batched: (s) => { captured += s + '\n'; } });
+
+    clearOutput();
+    await py.runPythonAsync(code);
+    outputLog.textContent = captured || '(no output)';
+
+    // If matplotlib was used, capture any open figures as PNGs.
+    const usesMpl = /matplotlib|seaborn/.test(code);
+    if (usesMpl) {
+      try {
+        await py.runPythonAsync(`
+import matplotlib
+matplotlib.use('AGG')
+import matplotlib.pyplot as plt, io, base64
+_pystudio_imgs = []
+for _i in plt.get_fignums():
+    _buf = io.BytesIO()
+    plt.figure(_i).savefig(_buf, format='png', bbox_inches='tight')
+    _buf.seek(0)
+    _pystudio_imgs.append(base64.b64encode(_buf.read()).decode())
+plt.close('all')
+        `);
+        const imgs = py.globals.get('_pystudio_imgs').toJs();
+        imgs.forEach(outImage);
+      } catch (e) { /* no figures or matplotlib not actually used — fine */ }
+    }
+  } catch (err) {
+    outputLog.textContent = (outputLog.textContent || '') + '\n' + String(err);
+  } finally {
+    runBtn.disabled = false;
+  }
+}
+runBtn.addEventListener('click', runCurrentCode);
+
+/* ============================================================
+   Download current code as .py
+============================================================ */
+downloadPyBtn.addEventListener('click', () => {
+  const blob = new Blob([cm.getValue()], { type: 'text/x-python' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'main.py';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+
+/* ============================================================
+   Import data (CSV/JSON/Excel) — loads into Pyodide's virtual FS
+============================================================ */
+importBtn.addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', async () => {
+  const f = fileInput.files[0];
+  if (!f) return;
+  showOutputTab();
+  clearOutput();
+  outLine('Loading ' + f.name + '…');
+  const py = await loadPyodideCore();
+  const buf = new Uint8Array(await f.arrayBuffer());
+  const path = '/' + f.name;
+  py.FS.writeFile(path, buf);
+  if (/\.(xlsx|xls)$/i.test(f.name)) {
+    outLine('Loading pandas + openpyxl to read this Excel file…');
+    await py.loadPackage(['pandas', 'openpyxl']);
+  }
+  outLine('Loaded as ' + path + ' — e.g. pd.read_csv("' + path + '") or pd.read_excel("' + path + '")');
+  fileInput.value = '';
+});
+
+/* ============================================================
+   Export data — reads a named variable from the Python session
+============================================================ */
+exportBtn.addEventListener('click', async () => {
+  const varName = prompt('Python variable to export (must be a pandas DataFrame):', 'df');
+  if (!varName) return;
+  const fmt = prompt('Format: csv, json, or xlsx', 'csv');
+  if (!fmt) return;
+  const py = await loadPyodideCore();
+  showOutputTab();
+  try {
+    let outPath, mime;
+    if (fmt === 'csv') {
+      await py.runPythonAsync(`${varName}.to_csv('/export_out.csv', index=False)`);
+      outPath = '/export_out.csv'; mime = 'text/csv';
+    } else if (fmt === 'json') {
+      await py.runPythonAsync(`${varName}.to_json('/export_out.json', orient='records')`);
+      outPath = '/export_out.json'; mime = 'application/json';
+    } else {
+      await py.loadPackage(['openpyxl']);
+      await py.runPythonAsync(`${varName}.to_excel('/export_out.xlsx', index=False)`);
+      outPath = '/export_out.xlsx'; mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    }
+    const data = py.FS.readFile(outPath);
+    const blob = new Blob([data], { type: mime });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'export.' + fmt;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  } catch (e) {
+    outLine('Export failed: ' + String(e));
+  }
+});
+</script>
+
+<script>
+/* ============================================================
+   Terminal: two-tier unlock
+   One token after "unlock" -> employee. Two tokens -> admin.
+============================================================ */
+termInput.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const val = termInput.value;
+  termInput.value = '';
+  if (!val.trim()) return;
+  const m = val.match(/^unlock\s+(.+)$/i);
+  if (m) {
+    const args = m[1].trim().split(/\s+/);
+    socket.emit('unlock', args);
+  } else {
+    termLine('$ ' + val);
+    termLine('zsh: command not found: ' + val.split(' ')[0]);
+  }
+});
+
+/* ============================================================
+   Disguised code-style rendering for text chat messages
+============================================================ */
+let msgCounter = 1;
+function escapeHtml(s) {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function renderChatMessage(m) {
+  const mine = m.from === role;
+  const cls = mine ? 'mine' : 'them';
+  const label = (m.from === 'employee' ? 'E' : 'M') + (msgCounter++);
+  const d = document.createElement('div');
+  d.className = 'chatMsgLine';
+  const time = new Date(m.ts || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  if (m.type === 'image') {
+    d.innerHTML =
+      '<span class="kw">const</span> <span class="' + cls + '">' + label + '</span> = ' +
+      '<span class="cm-note">// image: ' + escapeHtml(m.name) + ' — ' + time + '</span>';
+    const img = document.createElement('img');
+    img.className = 'chatImg';
+    img.src = m.dataUrl;
+    d.appendChild(img);
+  } else {
+    const safe = escapeHtml(m.text).replace(/\n/g, '\\n');
+    d.innerHTML =
+      '<span class="kw">const</span> <span class="' + cls + '">' + label + '</span> = ' +
+      '<span class="str">"' + safe + '"</span>; <span class="cm-note">// ' + time + '</span>';
+  }
+  chatLog.appendChild(d);
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+function renderChatHistory(list) {
+  chatLog.innerHTML = '';
+  msgCounter = 1;
+  (list || []).forEach(renderChatMessage);
+}
+
+/* Live "typing…" preview line for the in-progress (not yet sent) message */
+let livePreviewEl = null;
+function renderTypingPreview(text) {
+  if (!text) {
+    if (livePreviewEl) { livePreviewEl.remove(); livePreviewEl = null; }
+    return;
+  }
+  const safe = escapeHtml(text).replace(/\n/g, '\\n');
+  const html =
+    '<span class="kw">const</span> <span class="them">draft</span> = ' +
+    '<span class="str">"' + safe + '"</span>;<span class="cursor-blink"></span> <span class="cm-note">// typing…</span>';
+  if (!livePreviewEl) {
+    livePreviewEl = document.createElement('div');
+    livePreviewEl.className = 'chatMsgLine';
+    chatLog.appendChild(livePreviewEl);
+  }
+  livePreviewEl.innerHTML = html;
+  chatLog.scrollTop = chatLog.scrollHeight;
+}
+
+/* ============================================================
+   Sending — text (send-on-Enter) and live keystroke stream
+============================================================ */
+let liveDebounce = null;
+chatInput.addEventListener('input', () => {
+  if (!unlocked) return;
+  armIdleLock();
+  socket.emit('typing');
+  clearTimeout(liveDebounce);
+  liveDebounce = setTimeout(() => {
+    socket.emit('live-draft', chatInput.value);
+  }, 40);
+});
+chatInput.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  const val = chatInput.value;
+  if (!val.trim()) return;
+  chatInput.value = '';
+  socket.emit('chat-message', { type: 'text', text: val });
+  socket.emit('live-draft', ''); // clear the draft once sent
+  armIdleLock();
+});
+
+attachBtn.addEventListener('click', () => attachInput.click());
+attachInput.addEventListener('change', () => {
+  const f = attachInput.files[0];
+  if (!f) return;
+  if (f.size > 4_500_000) { alert('Image too large — please pick something under ~4.5MB.'); attachInput.value = ''; return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    socket.emit('chat-message', { type: 'image', dataUrl: reader.result, name: f.name });
+    attachInput.value = '';
+  };
+  reader.readAsDataURL(f);
+});
+
+/* ============================================================
+   Socket events — employee flow
+============================================================ */
+socket.on('unlocked-employee', (payload) => {
+  role = 'employee';
+  authedThisSession = true;
+  banner.style.display = 'flex';
+  monitorStrip.style.display = 'none';
+  setWatchLine(payload.watching);
+  renderChatHistory(payload.chat);
+  enterLiveMode();
+});
+socket.on('watch-status', (payload) => {
+  if (role !== 'employee') return;
+  setWatchLine(payload.watching);
+});
+function setWatchLine(watching) {
+  watchLine.textContent = watching
+    ? 'Connected'
+    : 'Not Connected';
+}
+socket.on('peer-draft', (payload) => {
+  // employee sees admin isn't drafting anything in this design (admin is read-only for live mirror);
+  // reserved for symmetry if that ever changes.
+});
+
+/* ============================================================
+   Socket events — admin flow
+============================================================ */
+socket.on('unlocked-admin', (payload) => {
+  role = 'admin';
+  authedThisSession = true;
+  banner.style.display = 'none';
+  monitorStrip.style.display = 'block';
+  empStatusRow.textContent = payload.employeeConnected ? 'Employee is connected.' : 'Employee is not connected.';
+  renderChatHistory(payload.chat);
+  enterLiveMode();
+});
+socket.on('employee-status', (payload) => {
+  if (role !== 'admin') return;
+  empStatusRow.textContent = payload.connected ? 'Employee is connected.' : 'Employee is not connected.';
+});
+socket.on('peer-draft', (payload) => {
+  if (role !== 'admin') return;
+  renderTypingPreview(payload.text);
+  if (payload.pasteLike) {
+    const t = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    pasteFlag.textContent = '⚠ possible paste at ' + t + ' (+' + payload.delta + ' chars in one update)';
+  }
+});
+socket.on('peer-typing', (payload) => {
+  if (role !== 'admin') return;
+  typingLine.textContent = payload.typing ? 'Employee is typing…' : '';
+});
+
+/* Shared: incoming finalized chat messages, from either role */
+socket.on('chat-message', (m) => {
+  renderChatMessage(m);
+  renderTypingPreview(''); // a finalized message clears any stale draft preview
+});
+
+socket.on('unlock-failed', () => termLine('zsh: permission denied'));
+
+socket.on('wiped', () => {
+  chatLog.innerHTML = '';
+  msgCounter = 1;
+  renderTypingPreview('');
+  pasteFlag.textContent = '';
+  typingLine.textContent = '';
+});
+
+/* ============================================================
+   View toggling, idle lock, panic wipe
+============================================================ */
+let idleTimer = null;
+function armIdleLock() {
+  clearTimeout(idleTimer);
+  if (!unlocked) return;
+  idleTimer = setTimeout(exitLiveMode, 60000);
+}
+function enterLiveMode() {
+  unlocked = true;
+  editorWrap.style.display = 'none';
+  livePane.style.display = 'flex';
+  chatInput.focus();
+  armIdleLock();
+}
+function exitLiveMode() {
+  unlocked = false;
+  livePane.style.display = 'none';
+  editorWrap.style.display = 'flex';
+}
+function panicWipe() { if (authedThisSession) socket.emit('delete-all'); }
+
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.shiftKey && e.code === 'KeyC') {
+    if (e.repeat) return;
+    e.preventDefault();
+    if (!authedThisSession) return;
+    if (unlocked) exitLiveMode(); else enterLiveMode();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.altKey && e.shiftKey && e.code === 'KeyX') {
+    if (e.repeat) return;
+    e.preventDefault();
+    panicWipe();
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (unlocked) exitLiveMode();
+});
+</script>
+</body>
+</html>
